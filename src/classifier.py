@@ -3,7 +3,9 @@ import json
 import os
 from dataclasses import dataclass, field
 from typing import Any
-from openai import OpenAI
+from dotenv import load_dotenv
+
+load_dotenv()
 
 
 @dataclass
@@ -73,6 +75,23 @@ Rules:
 """
 
 
+def _call_gemini(prompt: str) -> dict:
+    from google import genai
+    from google.genai import types
+    client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY", ""))
+    response = client.models.generate_content(
+        model="gemini-2.0-flash",
+        contents=_SYSTEM_PROMPT + "\n\nUser query: " + prompt,
+        config=types.GenerateContentConfig(temperature=0, max_output_tokens=300)
+    )
+    text = response.text.strip()
+    if text.startswith("```"):
+        text = text.split("```")[1]
+        if text.startswith("json"):
+            text = text[4:]
+    return json.loads(text.strip())
+
+
 def classify(
     query: str,
     history: list[str] | None = None,
@@ -95,27 +114,38 @@ def classify(
             raw=raw,
         )
 
-    messages: list[dict] = [{"role": "system", "content": _SYSTEM_PROMPT}]
-
+    # Build prompt with history
+    full_prompt = query
     if history:
         history_text = "\n".join(f"User: {t}" for t in history)
-        messages.append({"role": "user", "content": f"Conversation history:\n{history_text}"})
-        messages.append({"role": "assistant", "content": "Understood. I will use this context."})
+        full_prompt = f"Conversation history:\n{history_text}\n\nCurrent query: {query}"
 
-    messages.append({"role": "user", "content": query})
-
+    # Try Gemini first, fall back gracefully
     try:
-        client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY", ""))
-        chosen_model = model or os.environ.get("CLASSIFIER_MODEL", "gpt-4o-mini")
-        response = client.chat.completions.create(
-            model=chosen_model,
-            messages=messages,
-            temperature=0,
-            max_tokens=300,
-            response_format={"type": "json_object"},
-        )
-        raw_text = response.choices[0].message.content.strip()
-        raw = json.loads(raw_text)
+        gemini_key = os.environ.get("GEMINI_API_KEY", "")
+        openai_key = os.environ.get("OPENAI_API_KEY", "")
+
+        if gemini_key:
+            raw = _call_gemini(full_prompt)
+        elif openai_key:
+            from openai import OpenAI
+            client = OpenAI(api_key=openai_key)
+            chosen_model = model or os.environ.get("CLASSIFIER_MODEL", "gpt-4o-mini")
+            response = client.chat.completions.create(
+                model=chosen_model,
+                messages=[
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": full_prompt}
+                ],
+                temperature=0,
+                max_tokens=300,
+                response_format={"type": "json_object"},
+            )
+            raw = json.loads(response.choices[0].message.content.strip())
+        else:
+            print("[classifier] No API key found, falling back")
+            return FALLBACK_RESULT
+
         agent = raw.get("agent", "general_query")
         if agent not in AGENT_TAXONOMY:
             agent = "general_query"
@@ -125,6 +155,7 @@ def classify(
             safety_verdict=raw.get("safety_verdict", "ok"),
             raw=raw,
         )
+
     except Exception as exc:
         print(f"[classifier] LLM error, falling back: {exc}")
         return FALLBACK_RESULT
