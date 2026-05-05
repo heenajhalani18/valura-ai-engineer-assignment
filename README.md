@@ -1,5 +1,13 @@
 # Valura AI — Team Lead Assignment
 
+## Test Results
+
+✅ All tests passing  
+- 11 tests passed (~6s runtime)  
+- Safety guard meets ≥95% recall and ≥90% passthrough  
+- Classifier routing validated with mocked LLM  
+- Portfolio health agent tested across multiple scenarios
+
 ## Defence Video
 https://www.loom.com/share/9055d6ec923d473cbea1819a46e819e7
 
