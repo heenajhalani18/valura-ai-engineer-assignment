@@ -1,7 +1,7 @@
 # Valura AI — Team Lead Assignment
 
 ## Defence Video
-[Link will be added within 24 hours of final commit]
+https://www.loom.com/share/9055d6ec923d473cbea1819a46e819e7
 
 ---
 
